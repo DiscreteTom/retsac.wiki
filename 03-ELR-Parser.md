@@ -109,6 +109,51 @@ When we parse `2--1`, the parsing process will be like:
 
 And the re-lex doesn't need us to change any code! ELR YES!
 
+## Rollback
+
+If you do something in `callback` which changed some global states, then during re-lex you might want to rollback those changes.
+
+```ts
+let someState = 0;
+
+const parser = new ELR.ParserBuilder<number>()
+  .define(
+    { exp: `exp '--'` },
+    ELR.reducer<number>((values) => values[0]! - 1) // e.g. `2--` is `2 - 1`
+      .callback(() => (someState = 1)) // callback will be called if the grammar rule is accepted
+      .rollback(() => (someState = 0)) // rollback will be called when re-lex
+  )
+  ...
+```
+
+## Commit
+
+When you think the parser already yield something doesn't need to be re-lexed, you can call `parser.commit` to tell the parser to abandon all other possibilities. This is useful to optimize runtime efficiency and avoid unnecessary re-lex.
+
+For example, when writing a programming language's compiler, we usually won't re-lex when a statement is yield.
+
+```ts
+const parser = new ELR.ParserBuilder()
+  .entry("assign_stmt", "exp_stmt")
+  .define({
+    assign_stmt: `let identifier '=' exp ';'`,
+    exp_stmt: `exp ';'`,
+  })
+  .build();
+
+parser.feed("let a = 123;\nprint(a);");
+// yield a top-level NT, in this case, an `assign_stmt`.
+parser.parse();
+// remove the first ASTNode (assign_stmt)
+// since it won't reduce more as the start of a grammar rule
+parser.take(1);
+// abandon all other possibilities
+parser.commit();
+// continue parsing
+parser.parse();
+...
+```
+
 ## Parser Context
 
 OK, let's talk about something incompatible with the LR parsers.
@@ -116,7 +161,3 @@ OK, let's talk about something incompatible with the LR parsers.
 In LR parsers, we already change the whole input to a token list, and the token list will be transformed to an AST node list, so the `ParserContext.after` is `ASTNode[]`.
 
 But in ELR parsers, we haven't process the un-lexed input, so the `ParserContext.after` is `string`.
-
-## Definition Context
-
-Since ELR parser can re-lex, maybe the callback and reducer in `DefinitionContext` will be called many times. You may want to make those functions idempotent.
