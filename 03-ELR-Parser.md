@@ -2,19 +2,19 @@
 
 > ELR: Expectational LR
 
-ELR parser will actively use the lexer to retrieve the expected token when it needs more token, instead of lex all the input to a token list once, then construct the AST.
+The ELR parser will actively use the lexer to retrieve the expected token when it needs more token, instead of first lexing the whole input then construct the AST.
 
-> **Note**: ELR parser is **more recommended** than LR parser.
+> **Note**: The ELR parser is **more recommended** than the LR parser since the ELR parser is more smart.
 
 ## ELR Compatibility
 
-ELR parser's API is almost the same as the LR parser's. If you want to change your LR parser to ELR parser, in most cases you just need to globally replace `LR` to `ELR`.
+The ELR parser's API is almost the same as the LR parser's. If you want to change your LR parsers to ELR parsers, in most cases you just need to globally replace `LR` to `ELR`.
 
 The rest of this article will show you the detailed differences between ELR and LR.
 
 ## Expectation
 
-In LR parser, it won't control what token will be emitted by the lexer, so the lexer may emit the wrong token when lexer rules have conflicts.
+In an LR parser, it won't control what token will be emitted by the lexer, so the lexer may emit the wrong token when the lexer rules have conflicts.
 
 For example, if we have the following lexer:
 
@@ -29,7 +29,7 @@ const lexer = new Lexer.Builder()
 lexer.lexAll("a << b"); // => ['a', '<', '<', 'b']
 ```
 
-Since we define `<` before `<<`, the lexer will emit `<` immediately. So the output has two `<` instead of one `<<`. To fix this, we can switch the two rules:
+Since we define `<` before `<<`, the lexer will emit `<` when lexing. So the output has two `<` instead of one `<<`. To fix this, we can switch the two rules' order:
 
 ```ts
 const lexer = new Lexer.Builder()
@@ -44,9 +44,9 @@ lexer.lexAll("a << b"); // => ['a', '<<', 'b']
 
 This works fine. But if we want to use `<>` to express generic types like: `Set<Set<string>>`, obviously the lexer will treat the tail as one `>>` instead of two `>`.
 
-So, during the parse, we want the parser can expect lexer to yield tokens with specific type and/or content.
+So, during the parse, we want the parser can expect the lexer to yield tokens with specific type and/or content.
 
-Introducing ELR parser, if we have the grammar rule:
+Introducing ELR parsers, if we have the grammar rule:
 
 ```ts
 new ELR.ParserBuilder().define({
@@ -55,9 +55,9 @@ new ELR.ParserBuilder().define({
 });
 ```
 
-The parser will ask the lexer to yield a `>` using `lexer.lex({ expect: { type: '', text: '>' } })`, and the parsing will continue.
+The parser will ask the lexer to yield a `>` using `lexer.lex({ expect: { type: '', text: '>' } })`, so the `>>` will be correctly lexed to 2 `>` in generic types.
 
-As you can see, ELR behaves more smart than the LR parser.
+As you can see, ELR parsers behaves more smart than LR parsers.
 
 ## Re-Lex
 
@@ -100,11 +100,11 @@ const parser = new ELR.ParserBuilder<number>()
 
 When we parse `2--1`, the parsing process will be like:
 
-1. The parser ask the lexer to yield a number, got `2`, reduce to a `number` then reduce to an `exp`.
-2. According to the grammar rules' order, the parser will ask the lexer to yield `--`, got `--`.
-3. The parser reduce `exp` and `--` to an `exp`.
-4. The parser try to continue parsing, but failed, since no rule can accept `exp number`.
-5. The parser try to re-lex the `--`, according to the grammar rules' order, the parser will ask the lexer to yield `-`, got `-`.
+1. The parser asks the lexer to yield a number, gets `2`, reduces it to a `number` then reduces it to an `exp`.
+2. According to the grammar rules' order, the parser asks the lexer to yield `'--'`, gets `'--'`.
+3. The parser reduces `exp` and `'--'` to an `exp`.
+4. The parser tries to continue parsing, but fails, since no rule can accept `exp number`.
+5. The parser tries to re-lex the `'--'`, according to the grammar rules' order, the parser asks the lexer to yield `'-'`, got `'-'`.
 6. Then, the parsing process will successfully finished.
 
 And the re-lex doesn't need us to change any code! ELR YES!
@@ -112,6 +112,8 @@ And the re-lex doesn't need us to change any code! ELR YES!
 ## Rollback
 
 If you do something in `callback` which changed some global states, then during re-lex you might want to rollback those changes.
+
+The ELR's `DefinitionContext` provides `rollback` for you to define rollback functions:
 
 ```ts
 let someState = 0;
