@@ -156,6 +156,26 @@ parser.parse();
 ...
 ```
 
+You can also commit changes using `DefinitionContext.commit`:
+
+```ts
+new ELR.ParserBuilder<number>().define(
+  { exp: "number" },
+  ELR.reducer((_, { matched }) => Number(matched[0].text)).commit()
+);
+```
+
+Like other fields in `DefinitionContext`, the `commit` can be a function which accept `ParserContext` and return a boolean:
+
+```ts
+new ELR.ParserBuilder<number>().define(
+  { exp: "number" },
+  ELR.reducer((_, { matched }) => Number(matched[0].text)).commit(
+    (ctx) => ctx.after == "123"
+  )
+);
+```
+
 ## Parser Context
 
 OK, let's talk about something incompatible with the LR parsers.

@@ -219,12 +219,6 @@ Another important thing to mention is that, the LR parser will try to auto resol
 
 > **Note**: When `builder.checkConflicts`, you can set the `debug` parameter to `true` to see which conflicts are auto resolved.
 
-## Modularize
-
-You can split your parser builder to many parser builder, and call `builder.use(anotherBuilder)` to enable different functionalities.
-
-When you `use` another builder, the current builder will append the another builder's grammar rules and resolved conflicts to itself.
-
 ## Check Errors Before Build
 
 After you define all your grammar rules, you may want to ensure there is no typo in your definitions. `builder.checkSymbols` will check if there are undefined symbols, duplicated symbols in the lexer and the parser, and make sure entry types are defined in the parser instead of the lexer.
