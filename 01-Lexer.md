@@ -1,16 +1,16 @@
 <!-- # Lexer -->
 
-The lexer digests the input string and yield a token or a token list.
+The lexer digests the input string and yields a token or a token list.
 
 ## Getting Started
 
 ```ts
 const lexer = new Lexer.Builder()
-  .ignore(/^\s/)
+  .ignore(/^\s/) // ignore blank chars
   .define({
     number: /^[0-9]+(?:\.[0-9]+)?/,
   })
-  .anonymous(Lexer.exact(..."+-*/()"))
+  .anonymous(Lexer.exact(..."+-*/()")) // single-char operators
   .build();
 ```
 
@@ -25,9 +25,9 @@ For `Lexer.Builder`, you have the following methods to define your rules:
 - `ignore`: define a rule which will yield anonymous muted tokens. _Muted_ means the token will not be emitted when `lex/lexAll`.
   - In the example above, we use a regex `/^\s/` to ignore all blank chars.
 
-Lexer will use those rules to lex your input string, from left to right. Lexer will apply those rules by the order you define them, thus the above lexer will first try to ignore blank chars, then try to yield numbers, if no numbers can be yielded, it will try to yield those anonymous operators.
+The lexer will use those rules to lex your input string, from left to right. The lexer will apply those rules by the order you define them, thus the above lexer will first try to ignore blank chars, then try to yield numbers, if no numbers can be yielded, it will try to yield those anonymous operators.
 
-> **Note**: If you use regex as the rule, you might want to make the regex starts with `^` to make it matching from the start of the string.
+> **Note**: If you use regex as the rule, you might want to make the regex starts with `^` to make it matching from the start of the input string.
 
 Now we have the lexer, let's lex some string:
 
@@ -43,14 +43,14 @@ You can also combine `feed` & `lex`: `lexer.lex("1 + 1")`, it's equal to `lexer.
 
 If you want to lex the entire input, use `lexer.lexAll()`, it will return a token list.
 
-## Lexer is Stateful
+## Lexer State
 
-As you can see, the input string will be stored in the lexer, so you can feed once, and lex many times.
+As you can see, the input string will be stored in the lexer, so you can feed once, and lex for many times.
 
-- To append the buffer with new input string, just `lexer.feed()`.
+- To append the buffer with a new input string, just `lexer.feed()`.
 - To reset the lexer, call `lexer.reset()`.
-- To clone the lexer with state, call `lexer.clone()`.
-- To clone the lexer without state, call `lexer.dryClone()`.
+- To clone the lexer with its state, call `lexer.clone()`.
+- To clone the lexer without its state, call `lexer.dryClone()`.
 
 ## Expectation
 
@@ -63,16 +63,18 @@ lexer.lex({ expect: { text: "+" } });
 lexer.lex({ input: "1 + 1", expect: { text: "+" } });
 ```
 
+> **Note**: For anonymous tokens, the token type is an empty string.
+
 ## Token Position
 
-Lexer will record new line information, so you can ask lexer to transform an index to a position:
+The lexer will record new line information, so you can ask the lexer to transform an index to a position:
 
 ```ts
 lexer.lexAll("1 + 1\n1 + 1");
 lexer.getPos(6); // => { line: 2, column: 1 }
 ```
 
-> **Note**: the parameter `index` starts from 0, and the output `line`/`column` starts from 1.
+> **Note**: The parameter `index` starts from 0, and the output `line`/`column` starts from 1.
 
 ## Lexer Action
 
@@ -84,7 +86,7 @@ function ignore(...actions: Action[]);
 function anonymous(...actions: Action[]);
 ```
 
-`Action` will take the input string as it's parameter, and return an `ActionOutput`:
+The `Action` will take the input string as it's parameter, and return an `ActionOutput`:
 
 ```ts
 export type ActionOutput =
@@ -107,12 +109,12 @@ So when you use `define`/`ignore`/`anonymous`, you can write your own `Action`:
 builder.ignore(new Action((buffer) => ({ accept: false })));
 ```
 
-We also provide a `SimpleAction`, you only need to return how many chars are digested, instead of return an `ActionOutput`:
+We also provide a `SimpleAction`, you only need to return how many chars are digested, instead of returning an `ActionOutput`:
 
 ```ts
 // use `Action.from` to transform SimpleAction to Action.
 builder.ignore(Action.from((buffer) => buffer.length)); // accept the whole input
-builder.ignore(Action.from((buffer) => 0)); // return 0 means reject
+builder.ignore(Action.from((buffer) => 0)); // returning 0 or negative numbers means reject
 ```
 
 `Action.from` can also accept regex as it's parameter:
@@ -126,12 +128,12 @@ For simplicity, you can directly use `RegEx` / `Action` / `SimpleAction` when yo
 ```ts
 builder.ignore(
   /^123/, // regex
-  (buffer) => buffer, // simple action function
+  (buffer) => buffer.length, // simple action function
   new Action((buffer) => ({ accept: false })) // Action object
 );
 ```
 
-You can also modify existing `Action` by using `.mute` / `.check` / `.reject` / `.then`.
+You can also modify existing `Action` by using `.mute` / `.check` / `.reject` / `.then` to generate a new `Action`.
 
 ```ts
 builder.define({
@@ -151,8 +153,8 @@ Shut up and show you my [code](https://github.com/DiscreteTom/retsac/blob/main/s
 
 Basically you need to handle errors in these two scenarios:
 
-1. Lexer successfully yield a token, but the token value is invalid.
-2. Lexer can't yield a token based on your rules.
+1. The lexer successfully yield a token, but the token value is invalid.
+2. The lexer can't yield a token based on your rules.
 
 Here is an example about how to deal with those scenarios:
 
@@ -160,20 +162,23 @@ Here is an example about how to deal with those scenarios:
 builder
   .define({
     number: [
-      // for scenario-1, you can use `check` to check the token value and set error message
+      // for scenario-1, you can use `check` to check the token value and set an error message
       Action.from(/^\d+/).check((s) =>
         Number(s) < 65535 ? undefined : "Literal number overflow"
       ),
-      // for scenario-2, if you have some known error which will cause lexing failed, define it and make lexer return a normal token with error
-      Action.from(/^0\d+/).check(
+      // for scenario-2, if you have some known errors which will cause the lexing failed,
+      // define it and make the lexer return a normal token with error
+      Action.from(/^0[0-7]+/).check(
         // no need to check token value, just set error
-        (_) => "Octal number should starts with `0o` instead of `0`"
+        (_) => "Octal numbers should starts with `0o` instead of `0`"
       ),
     ],
   })
-  // for scenario-2, if all rules failed, you can set a default action to ignore one char
+  // for scenario-2, if all rules were failed, you can set a default action to ignore one char
   .ignore((s) => {
     console.log(`Unable to yield a token, try to skip a char: ${s[0]}`);
     return 1;
   });
 ```
+
+> **Note**: `undefined` means no errors. Errors won't stop `lexAll`, unless you use `lexAll({ stopOnError: true })`.
