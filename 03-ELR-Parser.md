@@ -156,7 +156,7 @@ parser.parse();
 ...
 ```
 
-You can also commit changes using `DefinitionContext.commit`:
+You can also commit changes using `DefinitionContext.commit`, the parser will commit when the grammar rule is accepted:
 
 ```ts
 new ELR.ParserBuilder<number>().define(
