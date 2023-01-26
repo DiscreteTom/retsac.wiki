@@ -91,6 +91,8 @@ interface ParserContext<T> {
   readonly matched: readonly ASTNode<T>[];
   readonly before: readonly ASTNode<T>[];
   readonly after: readonly ASTNode<T>[];
+  /** Find AST node by its type name or literal value. */
+  $(name: string, index?: number): ASTNode<T> | undefined;
   /** Data of the result AST node. */
   data?: T;
   error?: any;
