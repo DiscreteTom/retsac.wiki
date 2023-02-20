@@ -410,3 +410,88 @@ new ELR.ParserBuilder<number>().define(
   )
 );
 ```
+
+## Traverse
+
+Sometimes we want to traverse the AST top-down instead of bottom-up using `reducer`. Especially when we want to parse a programming language.
+
+Suppose we have the following input:
+
+```ts
+function hello(a) {
+  return a;
+}
+```
+
+If we have the following parser:
+
+```ts
+const parser = new ELR.ParserBuilder<number>()
+  .entry("fn_def_stmt")
+  .define({
+    fn_def_stmt: `
+      function identifier '(' identifier ')' '{'
+        stmt ';'
+      '}'
+    `,
+  })
+  .define({ stmt: `return exp` })
+  .define({ exp: `identifier` });
+```
+
+And if we want to use `ELR.reducer`, we will reduce `exp`, then `stmt`, then `fn_def_stmt`. When we reduce `exp`, we haven't got the parameter in `fn_def_stmt`.
+
+The simplest way to solve this is to do a top-down traverse after the AST is built.
+
+By using `ELR.traverser`:
+
+```ts
+const parser = new ELR.ParserBuilder<number>()
+  .entry("fn_def_stmt")
+  .define(
+    {
+      fn_def_stmt: `
+        function identifier '(' identifier ')' '{'
+          stmt ';'
+        '}'
+      `,
+    },
+    ELR.traverser(({ $ }) => {
+      // store the function name to the var map, with a random value to test
+      varMap.set($(`identifier`)!.text!, 123);
+      // store the parameter name to the var map, with a random value to test
+      varMap.set($(`identifier`, 1)!.text!, 456);
+      // traverse the function body
+      $(`stmt`)!.traverse();
+    })
+  )
+  .define(
+    { stmt: `return exp` },
+    // return expression value
+    ELR.traverser(({ children }) => children![1].traverse())
+  )
+  .define(
+    { exp: `identifier` },
+    // get the value of the variable from the map
+    ELR.traverser(({ children }) => varMap.get(children![0].text!)!)
+  );
+```
+
+When we finish the parsing and got the root node, we just need to call `root.traverse()`, then a top-down traverse will be invoked, and you can get what you want.
+
+You don't need to implement the `traverser` for every grammar rule, here is the default traverser:
+
+```ts
+function defaultTraverser<T>(self: ASTNode<T>): T | void {
+  if (self.children !== undefined) {
+    // if there is only one child, use its data or traverse to get its data
+    if (self.children.length == 1)
+      return self.children![0].data ?? self.children![0].traverse();
+    // if there are multiple children, traverse all, don't return anything
+    self.children.forEach((c) => c.traverse());
+  } else {
+    // if there is no children, this node is a T and the traverse should not be called
+    throw LR_RuntimeError.traverserNotDefined();
+  }
+}
+```
