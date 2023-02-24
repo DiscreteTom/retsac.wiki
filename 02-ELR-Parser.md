@@ -94,8 +94,8 @@ export interface ParserContext<T> {
   readonly matched: readonly ASTNode<T>[];
   readonly before: readonly ASTNode<T>[];
   readonly after: string;
-  /** Find AST node by its type name or literal value. */
-  readonly $: (name: string, index?: number) => ASTNode<T> | undefined;
+  /** Find AST node by its type name. */
+  readonly $: ASTNodeQuerySelector<T>;
   readonly lexer: ILexer;
   /** Data of the result AST node. */
   data?: T;
@@ -137,6 +137,16 @@ function reducer(f: (data: (T | undefined)[], context: Ctx) => T | undefined) {
 ```
 
 There are 2 special rejecters: `ELR.resolveRS` and `ELR.resolveRR`, these will be introduced in the next section: _Conflicts Handling_.
+
+## ASTNode Query Selector
+
+You can use `ParserContext.$/ASTNode.$` to query children nodes by their names.
+
+For example, consider the grammar rule `pub fn identifier '(' params ')' identifier '{' stmts '}'`, you can use `$('identifier')` to get the identifier node list. This is better than using `children[x]` to locate a node.
+
+You can also rename a node using `@`, for example: `pub fn identifier@funcName '(' params ')' identifier@retType '{' stmts '}'`, so you can use `$('funcName')` and `$('retName')` to locate different identifiers.
+
+> **Warning**: Once you rename a node, you can't query the node by its original name any more.
 
 ## Conflicts Handling
 
@@ -458,11 +468,11 @@ const parser = new ELR.ParserBuilder<number>()
     },
     ELR.traverser(({ $ }) => {
       // store the function name to the var map, with a random value to test
-      varMap.set($(`identifier`)!.text!, 123);
+      varMap.set($(`identifier`)[0].text!, 123);
       // store the parameter name to the var map, with a random value to test
-      varMap.set($(`identifier`, 1)!.text!, 456);
+      varMap.set($(`identifier`)[1].text!, 456);
       // traverse the function body
-      $(`stmt`)!.traverse();
+      $(`stmt`)[0].traverse();
     })
   )
   .define(
@@ -476,6 +486,8 @@ const parser = new ELR.ParserBuilder<number>()
     ELR.traverser(({ children }) => varMap.get(children![0].text!)!)
   );
 ```
+
+> **Warning**: In most cases, you don't want to use `children[x].data` since at this time there is no data in the child, use `children[x].traverse()` instead to get the data.
 
 When we finish the parsing and got the root node, we just need to call `root.traverse()`, then a top-down traverse will be invoked, and you can get what you want.
 
@@ -494,4 +506,193 @@ function defaultTraverser<T>(self: ASTNode<T>): T | void {
     throw LR_RuntimeError.traverserNotDefined();
   }
 }
+```
+
+## AdvancedBuilder
+
+When we define grammar rules, we may want to use some meta characters like `|+?*()`, just like in regex:
+
+```ts
+define({
+  fn_def: `
+    pub fn identifier '(' (param (',' param)*)? ')' ':' identifier '{'
+      stmt*
+    '}'
+  `,
+});
+```
+
+To achieve this, you can use `AdvancedBuilder` instead of `ParserBuilder`
+
+```ts
+new AdvancedBuilder()
+  .define({
+    fn_def: `
+      pub fn identifier '(' (param (',' param)*)? ')' ':' identifier '{'
+        stmt*
+      '}'
+    `,
+  })
+  .expand(); // return ParserBuilder
+```
+
+The `AdvancedBuilder` will expand the grammar rules, so the equivalent `ParserBuilder` code is like:
+
+```ts
+new ParserBuilder().define({
+  fn_def: `
+    pub fn identifier '(' ')' ':' identifier '{'
+    '}'
+    |
+    pub fn identifier '(' ')' ':' identifier '{'
+      __1
+    '}'
+    |
+    pub fn identifier '(' param ')' ':' identifier '{'
+    '}'
+    |
+    pub fn identifier '(' param __0 ')' ':' identifier '{'
+    '}'
+    |
+    pub fn identifier '(' param ')' ':' identifier '{'
+      __1
+    '}'
+    |
+    pub fn identifier '(' param __0 ')' ':' identifier '{'
+      __1
+    '}'
+  `,
+  __0: `',' param | __0 ',' param`,
+  __1: `stmt | __1 stmt`,
+});
+```
+
+Be ware, since we will use placeholders like `__0`, so the result AST will contain many placeholder nodes. For example, if we parse this input:
+
+```
+pub fn main(p1: i32, p2: i32): i32 {
+  let a: i32 = 1;
+  let b: i32 = 2;
+  let c: i32 = a + b;
+  return a + b + c;
+}
+```
+
+The result AST is:
+
+```
+fn_def:
+  pub: pub
+  fn: fn
+  identifier: main
+  <anonymous>: (
+  param:
+    identifier: p1
+    <anonymous>: :
+    identifier: i32
+  __0:
+    <anonymous>: ,
+    param:
+      identifier: p2
+      <anonymous>: :
+      identifier: i32
+  <anonymous>: )
+  <anonymous>: :
+  identifier: i32
+  <anonymous>: {
+  __1:
+    __1:
+      __1:
+        __1:
+          stmt:
+            assign_stmt:
+              let: let
+              identifier: a
+              <anonymous>: :
+              identifier: i32
+              <anonymous>: =
+              exp:
+                integer: 1
+              <anonymous>: ;
+        stmt:
+          assign_stmt:
+            let: let
+            identifier: b
+            <anonymous>: :
+            identifier: i32
+            <anonymous>: =
+            exp:
+              integer: 2
+            <anonymous>: ;
+      stmt:
+        assign_stmt:
+          let: let
+          identifier: c
+          <anonymous>: :
+          identifier: i32
+          <anonymous>: =
+          exp:
+            exp:
+              identifier: a
+            <anonymous>: +
+            exp:
+              identifier: b
+          <anonymous>: ;
+    stmt:
+      ret_stmt:
+        return: return
+        exp:
+          exp:
+            exp:
+              identifier: a
+            <anonymous>: +
+            exp:
+              identifier: b
+          <anonymous>: +
+          exp:
+            identifier: c
+        <anonymous>: ;
+  <anonymous>: }
+```
+
+You can see there are many nested `__0` and `__1`.
+
+## Cascade Query
+
+When using `AdvancedBuilder`, how can we use the `ParserContext`? For example, if we want to get all the `stmt` in `fn_def`, we could't use `children` to locate those nodes:
+
+```ts
+new AdvancedBuilder().define(
+  {
+    fn_def: `
+      pub fn identifier '(' (param (',' param)*)? ')' ':' identifier '{'
+        stmt*
+      '}'
+    `,
+  },
+  ELR.traverser(({ children }) => {
+    // We couldn't use children to locate those stmt nodes
+    // since placeholders will generate many nested nodes
+  })
+);
+```
+
+But we can use `$` to query those nodes! There is an option called `cascadeQueryPrefix` in `ParserBuilder`, when we use `$` to query children and if a child node's name starts with the `cascadeQueryPrefix`, the query will cascade down to the child's children.
+
+When we use `AdvancedBuilder.expand` to generate a `ParserBuilder`, the `AdvancedBuilder` will set the `cascadeQueryPrefix` option for us, so we don't need to change anything, just use `AdvancedBuilder` then we can use `$` to cascade query the children nodes.
+
+```ts
+new AdvancedBuilder().define(
+  {
+    fn_def: `
+      pub fn identifier '(' (param (',' param)*)? ')' ':' identifier '{'
+        stmt*
+      '}'
+    `,
+  },
+  ELR.traverser(({ $ }) => {
+    $("stmt") // => return a stmt node list
+      .forEach((stmt) => stmt.traverse()); // we can traverse those stmt node
+  })
+);
 ```
