@@ -562,8 +562,8 @@ new ParserBuilder().define({
       __1
     '}'
   `,
-  __0: `',' param | __0 ',' param`,
-  __1: `stmt | __1 stmt`,
+  __0: `',' param | ',' param __0`,
+  __1: `stmt | stmt __1`,
 });
 ```
 
@@ -601,61 +601,70 @@ fn_def:
   identifier: i32
   <anonymous>: {
   __1:
+    stmt:
+      assign_stmt:
+        let: let
+        identifier: a
+        <anonymous>: :
+        identifier: i32
+        <anonymous>: =
+        exp:
+          integer: 1
+        <anonymous>: ;
     __1:
-      __1:
-        __1:
-          stmt:
-            assign_stmt:
-              let: let
-              identifier: a
-              <anonymous>: :
-              identifier: i32
-              <anonymous>: =
-              exp:
-                integer: 1
-              <anonymous>: ;
-        stmt:
-          assign_stmt:
-            let: let
-            identifier: b
-            <anonymous>: :
-            identifier: i32
-            <anonymous>: =
-            exp:
-              integer: 2
-            <anonymous>: ;
       stmt:
         assign_stmt:
           let: let
-          identifier: c
+          identifier: b
           <anonymous>: :
           identifier: i32
           <anonymous>: =
           exp:
-            exp:
-              identifier: a
-            <anonymous>: +
-            exp:
-              identifier: b
+            integer: 2
           <anonymous>: ;
-    stmt:
-      ret_stmt:
-        return: return
-        exp:
-          exp:
-            exp:
-              identifier: a
-            <anonymous>: +
-            exp:
-              identifier: b
-          <anonymous>: +
-          exp:
+      __1:
+        stmt:
+          assign_stmt:
+            let: let
             identifier: c
-        <anonymous>: ;
+            <anonymous>: :
+            identifier: i32
+            <anonymous>: =
+            exp:
+              exp:
+                identifier: a
+              <anonymous>: +
+              exp:
+                identifier: b
+            <anonymous>: ;
+        __1:
+          stmt:
+            ret_stmt:
+              return: return
+              exp:
+                exp:
+                  exp:
+                    identifier: a
+                  <anonymous>: +
+                  exp:
+                    identifier: b
+                <anonymous>: +
+                exp:
+                  identifier: c
+              <anonymous>: ;
   <anonymous>: }
 ```
 
 You can see there are many nested `__0` and `__1`.
+
+You might notice that the `AdvancedBuilder` might introduce some conflicts. Don't worry, the `AdvancedBuilder` will auto generate resolvers:
+
+```
+Generated Resolver: { __0: `',' param`} | { __0: `',' param __0`}, { next: "*", reduce: false }
+Generated Resolver: { __1: `stmt`} | { __1: `stmt __1`}, { next: "*", reduce: false }
+```
+
+The generated resolvers will make sure the search is greedy.
 
 ## Cascade Query
 
